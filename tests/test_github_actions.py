@@ -20,8 +20,8 @@ def test_ci_runs_core_quality_gates_and_builds_both_distributions():
         'python scripts/run_evals.py --json',
         'scripts/lint_gpt_project.py',
         'scripts/project_hygiene.py',
-        'scripts/build_chat_runtime.py',
-        'scripts/build_custom_gpt_runtime.py',
+        'scripts/build_distributions.py',
+        'scripts/validate_generated_delivery.py',
         'scripts/validate_distributions.py',
         'sha256sum --check',
     ]:
@@ -34,7 +34,7 @@ def test_release_uses_release_tag_as_distribution_version_and_uploads_assets():
     assert 'VERSION="${RELEASE_TAG#v}"' in s
     assert '--version "${{ steps.version.outputs.version }}"' in s
     assert 'gh release upload' in s
-    assert 'dist/*.zip' in s and 'dist/*.zip.sha256' in s
+    assert 'dist/*.zip' in s and 'dist/SHA256SUMS.txt' in s
 
 
 def test_project_declares_github_release_support():
@@ -53,11 +53,9 @@ def test_python_setup_cache_uses_actual_dependency_file_and_current_actions():
         assert 'cache-dependency-path: requirements-dev.txt' in text
 
 
-def test_opencode_validator_uses_resolved_distribution_version():
-    validator = (ROOT / 'scripts/validate_opencode_runtime.py').read_text(encoding='utf-8')
-    assert 'ap.add_argument("--version")' in validator
-    assert 'version=args.version or cfg["project"]["version"]' in validator
-
+def test_all_workflows_use_resolved_distribution_version():
     for rel in ['.github/workflows/ci.yml', '.github/workflows/release.yml']:
-        text = (ROOT / rel).read_text(encoding='utf-8')
-        assert 'validate_opencode_runtime.py --project-root . --version "${{ steps.version.outputs.version }}"' in text
+        text=(ROOT/rel).read_text()
+        assert 'build_distributions.py --project-root . --version' in text
+        assert 'validate_generated_delivery.py' in text
+        assert 'selftest_engine.py' in text

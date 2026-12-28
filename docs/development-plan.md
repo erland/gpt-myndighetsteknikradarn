@@ -727,3 +727,7 @@ Kör lint, evals, distributionsvalidering, project hygiene och release-readiness
 Genomför **Steg 1 – Projektgrund och målmodell** och leverera den första kompletta projekt-ZIP:en.
 
 Föreslaget arbetsnamn: **Myndighetsteknikradarn**.
+
+## Efterföljande migrering
+
+Planen ovan är historik. Aktuell migration till GPT Byggaren 1.7.1 finns i `docs/gpt-builder-1.7.1-migration.md`.

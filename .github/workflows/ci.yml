@@ -12,6 +12,8 @@ jobs:
   validate:
     name: Validate and build distributions
     runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
     timeout-minutes: 15
 
     steps:
@@ -62,43 +64,29 @@ jobs:
           )
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Build Chat ZIP
-        run: python scripts/build_chat_runtime.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Build Custom GPT ZIP
-        run: python scripts/build_custom_gpt_runtime.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Build OpenCode ZIP
-        run: python scripts/build_opencode_runtime.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Validate OpenCode runtime
-        run: python scripts/validate_opencode_runtime.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Build OpenAI Plugin ZIP
-        run: python scripts/build_plugin_runtime.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Build Project ZIP
-        run: python scripts/build_project_package.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Validate runtime parity
-        run: python scripts/validate_runtime_parity.py
+      - name: Build canonical distributions
+        run: python scripts/build_distributions.py --project-root . --version "${{ steps.version.outputs.version }}"
 
       - name: Validate built distributions
         run: python scripts/validate_distributions.py --project-root .
 
+      - name: Validate current delivery contract
+        run: python scripts/validate_generated_delivery.py --project-root . --dist-dir dist --version "${{ steps.version.outputs.version }}" --require-current-targets
+
       - name: Verify distribution checksums
+        run: cd dist && sha256sum --check SHA256SUMS.txt
+
+      - name: Verify standalone Engine
         shell: bash
         run: |
-          cd dist
-          sha256sum --check *.zip.sha256
+          ENGINE_DIR=$(mktemp -d)
+          unzip -q "dist/myndighetsteknikradarn-engine-${{ steps.version.outputs.version }}.zip" -d "$ENGINE_DIR"
+          python "$ENGINE_DIR/scripts/selftest_engine.py"
 
-      - name: Generate release checksums
-        run: python scripts/generate_release_checksums.py --project-root . --version "${{ steps.version.outputs.version }}"
+      - name: Validate runtime parity
+        run: python scripts/validate_runtime_parity.py
 
-      - name: Build delivery manifest
-        run: python scripts/build_delivery_manifest.py --project-root . --version "${{ steps.version.outputs.version }}"
-
-      - name: Validate release readiness
+      - name: Validate release candidate
         run: python scripts/validate_release_readiness.py --project-root . --version "${{ steps.version.outputs.version }}"
 
       - name: Validate final project hygiene
@@ -116,8 +104,7 @@ jobs:
           name: myndighetsteknikradarn-${{ steps.version.outputs.version }}
           path: |
             dist/*.zip
-            dist/*.zip.sha256
-            dist/*-SHA256SUMS.txt
-            dist/*-DELIVERY-MANIFEST.json
+            dist/SHA256SUMS.txt
+            dist/DELIVERY-MANIFEST.json
           if-no-files-found: error
           retention-days: 14

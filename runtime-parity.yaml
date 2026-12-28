@@ -1,36 +1,57 @@
 schema_version: 1
 reference: gpt-project.yaml
 registered_runtimes:
-  - chatgpt_chat
-  - chatgpt_custom
-  - claude_project
-  - opencode
-  - openai_plugin
+- chatgpt_chat
+- openai_plugin
+- claude_project
+- claude_skills
+- claude_plugin
+- opencode
+- chatgpt_custom
 compared_categories:
-  - behavior
-  - capability
-  - artifact
-  - workspace_state
-  - tool
+- behavior
+- capability
+- artifact
+- workspace_state
+- tool
 runtimes:
   chatgpt_chat:
     suitability: ready
     active: true
     contract: runtime-contracts/chatgpt-chat.json
+    host_verification: not_run
   chatgpt_custom:
-    suitability: ready
-    active: true
+    suitability: reduced
+    active: false
     contract: runtime-contracts/chatgpt-custom.json
+    host_verification: not_run
+    reason: Historiskt stöd, ej aktiv distribution.
   opencode:
     suitability: ready
     active: true
     contract: runtime-contracts/opencode.json
+    host_verification: not_run
   claude_project:
     suitability: reduced
-    active: false
-    reason: Persistent ResearchRun/checkpoint state and local deterministic toolchain are not fully available.
+    active: true
+    reason: Paketering verifieras separat; web, persistent state och kodexekvering
+      kräver värdtest och vid behov Engine ZIP.
+    host_verification: not_run
   openai_plugin:
     suitability: ready
     active: true
     contract: runtime-contracts/openai-plugin.json
     compatibility: ready_runtime_dependent
+    host_verification: not_run
+  claude_skills:
+    active: true
+    suitability: reduced
+    host_verification: not_run
+    reason: Paketering verifieras separat; web, persistent state och kodexekvering
+      kräver värdtest och vid behov Engine ZIP.
+  claude_plugin:
+    active: true
+    suitability: reduced
+    host_verification: not_run
+    reason: Paketering verifieras separat; web, persistent state och kodexekvering
+      kräver värdtest och vid behov Engine ZIP.

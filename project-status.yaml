@@ -2,56 +2,61 @@ schema_version: 1
 project:
   id: myndighetsteknikradarn
   name: Myndighetsteknikradarn
-  product_version: 1.0.2
+  product_version: 1.1.0
 plan:
-  path: docs/gpt-builder-1.5-migration-plan.md
-  total_steps: 5
+  path: docs/gpt-builder-1.7.1-migration.md
+  total_steps: 6
   historical_plan: docs/development-plan.md
 progress:
   current_phase: maintenance
-  current_step: 5
-  last_completed_step: 5
+  current_step: 6
+  last_completed_step: 6
   completed_steps:
-    - 1
-    - 2
-    - 3
-    - 4
-    - 5
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
   skipped_steps: []
   inserted_steps: []
 state:
-  overall: pass
+  overall: warning
   blocking_issues: []
   warnings:
-    - Custom GPT har hög metodparitet men reducerad determinism för scriptstödd scoring, coverage, checkpointing och PDF-export.
+  - Värdmiljötest och fyra manuella runtime-evals återstår före runtime-release.
 validation:
   last_result: pass
-  details: Full regression, 18 realistiska evals, Chat/Custom/OpenCode, Project ZIP, runtime parity, release readiness, final project hygiene, workflow parity och reproducerbar release passerade.
+  details: Kanonisk lint 0 fel/0 varningar, 83 regressioner, 14 automatiska evalfall,
+    Engine- och distributionskontroller. Värdtest ej utfört.
 project_hygiene:
   last_result: pass
-  details: Genererade build/dist-artefakter är ignorerade och inga sådana artefakter är versionshanterade.
+  details: Äldre källfiler bevarade; gammal checksum ersatt av genererad SHA256SUMS.txt.
 release:
-  state: ready
-  version: 1.0.2
+  state: candidate
+  version: 1.1.0
   artifacts:
-    - project_zip
-    - chat_zip
-    - custom_gpt_zip
-    - opencode_zip
-    - plugin_zip
-    - sha256_checksums
-    - delivery_manifest
-  note: GPT Builder 1.5.1-migreringen är klar och PR:n är redo att mergeas.
+  - project_zip
+  - chat_zip
+  - plugin_zip
+  - claude_project_zip
+  - claude_skills_zip
+  - claude_plugin_zip
+  - opencode_zip
+  - engine_zip
+  - checksums
+  - delivery_manifest
 next_step:
   recommended: null
-  title: Maintenance
-  reason: Alla migrationssteg 1–5 är klara och verifierade.
+  title: GitHub-granskning och runtime-test
+  reason: Verifiera CI, fyra manuella evalfall och faktisk hostparitet före release.
 resume:
   supported: true
   required_files:
-    - gpt-project.yaml
-    - project-status.yaml
-    - docs/gpt-builder-1.5-migration-plan.md
-    - STATUS.md
-    - PROJECT.md
-  human_readable_status: Migreringen till GPT Byggaren 1.5.1 med OpenAI Plugin peer-runtime är klar. Projektet är i maintenance-läge.
+  - gpt-project.yaml
+  - project-status.yaml
+  - docs/gpt-builder-1.7.1-migration.md
+  - STATUS.md
+  - PROJECT.md
+  human_readable_status: Migrerad källkandidat 1.1.0; live runtime ej verifierad.
+workflow: github

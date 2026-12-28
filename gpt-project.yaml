@@ -5,7 +5,7 @@ project:
   description: GPT för evidensbaserad kartläggning av vilka svenska myndigheter som
     sannolikt använder en viss teknologi eller produkt samt för efterföljande identifiering
     av relevanta professionella kontaktpersoner.
-  version: 1.0.2
+  version: 1.1.0
   language: sv
 profile:
   selected: workflow_research_heavy
@@ -47,77 +47,76 @@ knowledge_architecture:
   canonical_root: knowledge
   source_landscape: knowledge/source-landscape.yaml
 runtime:
-  primary: chat_zip
   chat_zip:
     enabled: true
-    start_here_template: src/templates/START-HERE.chat.md.tpl
-    builder: scripts/build_chat_runtime.py
+    role: peer_distribution
     entrypoint: START-HERE.md
-    include_workflows: true
-    exclude_scripts:
-    - run_evals.py
-    - build_chat_runtime.py
-  custom_gpt:
+    start_here_template: templates/START-HERE.chat.md.tpl
+    layout:
+      assistant: assistant
+      knowledge: knowledge
+      schemas: schemas
+      scripts: scripts
+      templates: templates
+      runtime: runtime
+  plugin:
     enabled: true
-    instruction:
-      mode: compiled
-      max_characters: 8000
-    knowledge:
-      max_files: 20
-      strategy: compiled
-    builder:
-      instructions: build/custom-gpt/builder/instructions.md
-      conversation_starters: build/custom-gpt/builder/conversation-starters.md
-      capabilities: build/custom-gpt/builder/capabilities.md
-      knowledge_package: build/custom-gpt/builder/knowledge-package
-    instructions_source: src/instructions/custom-gpt.md
-    parity_document: docs/custom-gpt-parity.md
-    required_capabilities:
-    - web_search
-    - code_interpreter_or_data_analysis
-    role: secondary
-    build_script: scripts/build_custom_gpt_runtime.py
-    compatibility:
-      report_required: true
-      parity_symbols:
-        equivalent: equivalent
-        reduced: reduced
-        missing: missing
+    role: peer_distribution
+    mode: openai_plugin
+    layout:
+      manifest_file: plugin.json
+      skills: skills
+      references: references
+      assets: assets
+      scripts: scripts
+    templates:
+      readme: templates/README.plugin.md.tpl
     validation:
-      block_on_instruction_limit: true
-      block_on_knowledge_limit: true
-      block_on_misleading_core_functionality: true
+      require_manifest: true
+      require_skill: true
+      require_skill_frontmatter: true
+  claude:
+    enabled: true
+    role: peer_distribution
+    mode: claude_project
+    project:
+      instructions: project/instructions.md
+      knowledge: project/knowledge
+      runtime_contract: project/runtime-contract.json
+    templates:
+      readme: templates/README.claude.md.tpl
+    validation:
+      require_instructions: true
+      require_runtime_contract: true
+  claude_plugin:
+    enabled: true
+    role: peer_distribution
+    mode: claude_plugin
+    templates:
+      readme: templates/README.claude-plugin.md.tpl
   opencode:
     enabled: true
     role: peer_distribution
     mode: opencode_workspace
-    builder: scripts/build_opencode_runtime.py
-    validator: scripts/validate_opencode_runtime.py
-    entrypoint: AGENTS.md
-    runtime_root: .opencode/myndighetsteknikradarn
-    state_root: .myndighetsteknikradarn-state
-    output_root: myndighetsteknikradarn-output
-  openai_plugin:
-    enabled: true
-    role: peer_distribution
-    mode: skills_first
-    builder: scripts/build_plugin_runtime.py
-    entrypoint: skills/myndighetsteknikradarn/SKILL.md
-    compatibility: ready_runtime_dependent
-    mcp_generated: false
-    web_dependency: host_runtime
-    filesystem_dependency: host_runtime
-    code_execution_dependency: host_runtime
-    persistent_state_dependency: host_runtime
-    script_resources:
-      - scripts/research_state.py
-      - scripts/score_assessment.py
-      - scripts/reconcile_coverage.py
-      - scripts/deduplicate_evidence.py
-      - scripts/generate_search_plan.py
-      - scripts/render_result.py
-      - scripts/rank_contacts.py
-      - scripts/export_report.py
+    layout:
+      instructions: AGENTS.md
+      config: opencode.json
+      tools: .opencode/tools
+      runtime_scripts: scripts
+      runtime_contract: .opencode/runtime-contract.json
+      knowledge: knowledge
+    templates:
+      readme: templates/README.opencode.md.tpl
+    validation:
+      require_agents_md: true
+      require_runtime_contract: true
+    skills:
+      enabled: true
+      directory: .opencode/skills
+  custom_gpt:
+    enabled: false
+    role: historical
+  primary: none
 exports:
   markdown: true
   pdf: true
@@ -145,11 +144,15 @@ release:
     artifacts:
     - project_zip
     - chat_zip
-    - custom_gpt_zip
-    - opencode_zip
     - plugin_zip
+    - claude_project_zip
+    - claude_skills_zip
+    - claude_plugin_zip
+    - opencode_zip
+    - engine_zip
     - checksums
     - delivery_manifest
+    workflow: .github/workflows/release.yml
 policies:
   research_workflow: src/policies/research-workflow.md
   technology_normalization: src/policies/technology-normalization.md
@@ -177,61 +180,71 @@ structure:
     path: src/workflows
 release_validation:
   architecture_contract: architecture.yaml
-  custom_gpt_system_instruction: src/instructions/system.md
   blank_idea_e2e: evals/e2e/blank-idea-001.yaml
   lint_script: scripts/lint_gpt_project.py
   hygiene_script: scripts/project_hygiene.py
   distribution_validator: scripts/validate_distributions.py
   stable_release_document: docs/stable-release.md
-
 migration:
-  target: gpt-builder-1.5.1
-  type: existing-project
+  target: gpt-builder-1.7.1
+  source_version: 1.0.2
   preserve_domain_behavior: true
-  preserve_existing_chat_custom_builds_until_replaced: true
-
 model_robustness:
   level: stateful
-  rationale: Stora kartläggningar använder explicit ResearchRun, atomiska ResearchCheckpoint och deterministic resume utan att redan genomfört arbete tappas eller dubbelräknas.
+  rationale: Stora kartläggningar använder explicit ResearchRun, atomiska ResearchCheckpoint
+    och deterministic resume utan att redan genomfört arbete tappas eller dubbelräknas.
   operational_core: true
   explicit_workflow: true
   deterministic_gates: true
   authoritative_structured_state: true
   resume_recovery: true
   instruction_adherence_evals: true
-
 analysis:
   runtime:
     strategy: peer_candidates
     candidates:
-      - runtime_id: chatgpt_chat
-        suitability: ready
-        activate_by_default: true
-        reason: Befintlig Chat ZIP bär hela researchmetoden och stöder flerpassarbete med filbaserad checkpointing.
-      - runtime_id: chatgpt_custom
-        suitability: ready
-        activate_by_default: true
-        reason: Metodpariteten är hög; exekveringsdeterminism för scoring, coverage, checkpointing och PDF är reducerad men kärnfunktionen är användbar.
-      - runtime_id: claude_project
-        suitability: reduced
-        activate_by_default: false
-        reason: Researchmetoden kan bäras men full persistent state och lokal deterministic toolchain saknas.
-      - runtime_id: opencode
-        suitability: ready
-        activate_by_default: true
-        reason: Lokal workspace, shell och scripts passar persistent ResearchRun/checkpoint, scoring, coverage och export.
-      - runtime_id: openai_plugin
-        suitability: ready
-        activate_by_default: true
-        reason: Skills-first-distributionen bär canonical metodik, modeller, workflows och utvalda deterministiska runtime-skript; persistent workspace, web och code execution är explicita host-runtime-beroenden.
-
+    - runtime_id: chatgpt_chat
+      suitability: ready
+      activate_by_default: true
+      reason: Paketeras; faktisk värdmiljö och webbsökning, kodexekvering samt persistent
+        state måste verifieras.
+    - runtime_id: openai_plugin
+      suitability: ready
+      activate_by_default: true
+      reason: Paketeras; faktisk värdmiljö och webbsökning, kodexekvering samt persistent
+        state måste verifieras.
+    - runtime_id: claude_project
+      suitability: reduced
+      activate_by_default: true
+      reason: Paketeras; faktisk värdmiljö och webbsökning, kodexekvering samt persistent
+        state måste verifieras.
+    - runtime_id: claude_skills
+      suitability: reduced
+      activate_by_default: true
+      reason: Paketeras; faktisk värdmiljö och webbsökning, kodexekvering samt persistent
+        state måste verifieras.
+    - runtime_id: claude_plugin
+      suitability: reduced
+      activate_by_default: true
+      reason: Paketeras; faktisk värdmiljö och webbsökning, kodexekvering samt persistent
+        state måste verifieras.
+    - runtime_id: opencode
+      suitability: ready
+      activate_by_default: true
+      reason: Paketeras; faktisk värdmiljö och webbsökning, kodexekvering samt persistent
+        state måste verifieras.
+    - runtime_id: chatgpt_custom
+      suitability: reduced
+      activate_by_default: false
+      reason: Historiskt mål; ej distribuerat.
 capabilities:
   contract_version: 1
   schema: schemas/capability-contract.schema.json
   requirements:
     web:
       level: required
-      reason: Kärnuppgiften kräver färsk evidensbaserad research och verifiering av originalkällor.
+      reason: Kärnuppgiften kräver färsk evidensbaserad research och verifiering av
+        originalkällor.
     filesystem:
       read: required
       write: recommended
@@ -240,18 +253,20 @@ capabilities:
       reason: Agent-runtimes använder scripts för checkpoint, scoring, evals och export.
     code_execution:
       level: recommended
-      reason: Behövs för deterministisk scoring, coverage, checkpointing och robust fil/PDF-export.
+      reason: Behövs för deterministisk scoring, coverage, checkpointing och robust
+        fil/PDF-export.
     structured_data:
       level: required
-      reason: TechnologyTarget, Evidence, AgencyAssessment, ResearchRun och checkpoint är strukturerade modeller.
+      reason: TechnologyTarget, Evidence, AgencyAssessment, ResearchRun och checkpoint
+        är strukturerade modeller.
     persistent_state:
       level: required
-      reason: Stora kartläggningar måste kunna pausas och återupptas utan kandidat- eller coverage-förlust.
+      reason: Stora kartläggningar måste kunna pausas och återupptas utan kandidat-
+        eller coverage-förlust.
     external_tools:
       level: optional
     image_generation:
       level: not_required
-
 artifacts:
   contract_version: 1
   schema: schemas/artifact-contract.schema.json
@@ -273,7 +288,8 @@ artifacts:
       kind: data
       format: yaml_or_json
       requirement: conditional
-      condition: När arbetet pausas, batchas, delresultat visas eller export/kontaktresearch ska påbörjas.
+      condition: När arbetet pausas, batchas, delresultat visas eller export/kontaktresearch
+        ska påbörjas.
       persistence: persistent
       multiplicity: many
     contact_result:
@@ -313,7 +329,21 @@ artifacts:
       requirement: required
       persistence: persistent
       multiplicity: one
-
+    engine_package:
+      kind: package
+      format: zip
+      requirement: required
+      persistence: persistent
+      multiplicity: one
+  legacy_mapping:
+    chat_zip: runtime_package
+    plugin_zip: runtime_package
+    claude_project_zip: runtime_package
+    claude_skills_zip: runtime_package
+    claude_plugin_zip: runtime_package
+    opencode_zip: runtime_package
+    project_zip: project_package
+    engine_zip: engine_package
 workspace_state:
   contract_version: 1
   schema: schemas/workspace-state-contract.schema.json
@@ -322,7 +352,8 @@ workspace_state:
     persistence: preferred
     portable: true
     separate_from_assistant: true
-    description: Researchdata, checkpoint-state och exportresultat ska hållas separerade från runtimefiler.
+    description: Researchdata, checkpoint-state och exportresultat ska hållas separerade
+      från runtimefiler.
   state:
     requirement: required
     persistence: required
@@ -330,47 +361,250 @@ workspace_state:
     model: src/models/research-run.yaml
     checkpoint_model: src/models/research-checkpoint.yaml
     resume_workflow: src/workflows/resume-flow.yaml
-    description: ResearchRun är auktoritativ state; checkpoints är validerbara snapshots och next_work får aldrig vara enda sanningen.
+    description: ResearchRun är auktoritativ state; checkpoints är validerbara snapshots
+      och next_work får aldrig vara enda sanningen.
   runtime_preferences:
     chat: conversation_or_file
     agent: workspace_file
-
 tools:
   contract_version: 1
   schema: schemas/tool-contract.schema.json
   tools:
-    - id: eval-runner
-      type: script
-      requirement: required
-      purpose: Köra deterministic behavioral evals och release-blockerande regressioner.
-      script: scripts/run_evals.py
-      deterministic: true
-      mutates_workspace: false
-      runtime_fallback: manual
-    - id: report-export
-      type: script
-      requirement: recommended
-      purpose: Exportera samma canonical ResultPresentation till stödda format utan ny research.
-      script: scripts/export_report.py
-      deterministic: true
-      mutates_workspace: true
-      runtime_fallback: manual
-
+  - id: score-assessment
+    type: script
+    requirement: recommended
+    purpose: Evidensbaserad scoring
+    script: scripts/score_assessment.py
+    deterministic: true
+    mutates_workspace: true
+    runtime_fallback: manual
+  - id: reconcile-coverage
+    type: script
+    requirement: recommended
+    purpose: Beräkna täckning
+    script: scripts/reconcile_coverage.py
+    deterministic: true
+    mutates_workspace: false
+    runtime_fallback: manual
+  - id: deduplicate-evidence
+    type: script
+    requirement: recommended
+    purpose: Deduplicera evidens
+    script: scripts/deduplicate_evidence.py
+    deterministic: true
+    mutates_workspace: false
+    runtime_fallback: manual
+  - id: generate-search-plan
+    type: script
+    requirement: recommended
+    purpose: Generera sökplan
+    script: scripts/generate_search_plan.py
+    deterministic: true
+    mutates_workspace: false
+    runtime_fallback: manual
+  - id: render-result
+    type: script
+    requirement: recommended
+    purpose: Rendera canonical resultat
+    script: scripts/render_result.py
+    deterministic: true
+    mutates_workspace: true
+    runtime_fallback: manual
+  - id: export-report
+    type: script
+    requirement: recommended
+    purpose: Exportera rapport
+    script: scripts/export_report.py
+    deterministic: true
+    mutates_workspace: true
+    runtime_fallback: manual
 ci:
   enabled: true
   workflow: .github/workflows/ci.yml
-
 runtime_parity:
   model: runtime-parity.yaml
   registered_runtimes:
-    - chatgpt_chat
-    - chatgpt_custom
-    - claude_project
-    - opencode
-    - openai_plugin
+  - chatgpt_chat
+  - openai_plugin
+  - claude_project
+  - claude_skills
+  - claude_plugin
+  - opencode
+  - chatgpt_custom
   compared_categories:
-    - behavior
-    - capability
-    - artifact
-    - workspace_state
-    - tool
+  - behavior
+  - capability
+  - artifact
+  - workspace_state
+  - tool
+build_system:
+  runtime_target_contract: 2
+  targets:
+  - project
+  - chat
+  - plugin
+  - claude_project
+  - claude_skills
+  - claude_plugin
+  - opencode
+  runtime_targets:
+    chat:
+      builder: chat
+      runtime_key: chat_zip
+      runtime_id: chatgpt_chat
+      artifact_type: chat_zip
+      filename_pattern: <project-id>-chat-<version>.zip
+    plugin:
+      builder: plugin
+      runtime_key: plugin
+      runtime_id: openai_plugin
+      artifact_type: plugin_zip
+      filename_pattern: <project-id>-plugin-<version>.zip
+    claude_project:
+      builder: claude
+      runtime_key: claude
+      runtime_id: claude_project
+      artifact_type: claude_project_zip
+      filename_pattern: <project-id>-claude-project-<version>.zip
+    claude_skills:
+      builder: claude_skills
+      runtime_key: claude
+      runtime_id: claude_skills
+      artifact_type: claude_skills_zip
+      filename_pattern: <project-id>-claude-skills-<version>.zip
+    claude_plugin:
+      builder: claude_plugin
+      runtime_key: claude_plugin
+      runtime_id: claude_plugin
+      artifact_type: claude_plugin_zip
+      filename_pattern: <project-id>-claude-plugin-<version>.zip
+    opencode:
+      builder: opencode
+      runtime_key: opencode
+      runtime_id: opencode
+      artifact_type: opencode_zip
+      filename_pattern: <project-id>-opencode-<version>.zip
+build:
+  build_claude_plugin_zip: true
+skills:
+  resource_policy: explicit
+  definitions:
+  - id: myndighetsteknikradarn
+    name: myndighetsteknikradarn
+    description: Kartlägg svenska myndigheters teknikanvändning med verifierad evidens,
+      scoring, checkpoint, kontaktresearch och export.
+    references:
+    - knowledge/KNOWLEDGE.md
+    - knowledge/agency-universe-source.yaml
+    - knowledge/source-landscape.yaml
+    - src/policies/agency-universe.md
+    - src/policies/contact-person-research.md
+    - src/policies/coverage-accounting.md
+    - src/policies/evidence-and-deduplication.md
+    - src/policies/export-formats.md
+    - src/policies/multipass-resume.md
+    - src/policies/research-workflow.md
+    - src/policies/result-presentation.md
+    - src/policies/scoring-and-confidence.md
+    - src/policies/source-strategy.md
+    - src/policies/technology-normalization.md
+    - src/models/agency-assessment.yaml
+    - src/models/agency-universe.yaml
+    - src/models/agency.yaml
+    - src/models/contact-candidate.yaml
+    - src/models/contact-research-run.yaml
+    - src/models/evidence.yaml
+    - src/models/export-bundle.yaml
+    - src/models/research-checkpoint.yaml
+    - src/models/research-run.yaml
+    - src/models/result-presentation.yaml
+    - src/models/source-type.yaml
+    - src/models/target-model.yaml
+    - src/models/technology-target.yaml
+    - src/workflows/contact-research-flow.yaml
+    - src/workflows/research-flow.yaml
+    - src/workflows/resume-flow.yaml
+    - src/workflows/search-plans.yaml
+    - src/templates/contact-result.md
+    - src/templates/export-report.confluence.txt
+    - src/templates/partial-result-banner.md
+    - src/templates/research-result.md
+    assets: []
+    scripts:
+    - scripts/research_state.py
+    - scripts/score_assessment.py
+    - scripts/reconcile_coverage.py
+    - scripts/deduplicate_evidence.py
+    - scripts/generate_search_plan.py
+    - scripts/render_result.py
+    - scripts/rank_contacts.py
+    - scripts/export_report.py
+  contract_version: 1
+  schema: schemas/skill-contract.schema.json
+  mode: explicit
+engine:
+  enabled: true
+  resources:
+  - scripts/research_state.py
+  - scripts/score_assessment.py
+  - scripts/reconcile_coverage.py
+  - scripts/deduplicate_evidence.py
+  - scripts/generate_search_plan.py
+  - scripts/render_result.py
+  - scripts/rank_contacts.py
+  - scripts/export_report.py
+  - knowledge/KNOWLEDGE.md
+  - knowledge/agency-universe-source.yaml
+  - knowledge/source-landscape.yaml
+  - src/policies/agency-universe.md
+  - src/policies/contact-person-research.md
+  - src/policies/coverage-accounting.md
+  - src/policies/evidence-and-deduplication.md
+  - src/policies/export-formats.md
+  - src/policies/multipass-resume.md
+  - src/policies/research-workflow.md
+  - src/policies/result-presentation.md
+  - src/policies/scoring-and-confidence.md
+  - src/policies/source-strategy.md
+  - src/policies/technology-normalization.md
+  - src/models/agency-assessment.yaml
+  - src/models/agency-universe.yaml
+  - src/models/agency.yaml
+  - src/models/contact-candidate.yaml
+  - src/models/contact-research-run.yaml
+  - src/models/evidence.yaml
+  - src/models/export-bundle.yaml
+  - src/models/research-checkpoint.yaml
+  - src/models/research-run.yaml
+  - src/models/result-presentation.yaml
+  - src/models/source-type.yaml
+  - src/models/target-model.yaml
+  - src/models/technology-target.yaml
+  - src/workflows/contact-research-flow.yaml
+  - src/workflows/research-flow.yaml
+  - src/workflows/resume-flow.yaml
+  - src/workflows/search-plans.yaml
+  - src/templates/contact-result.md
+  - src/templates/export-report.confluence.txt
+  - src/templates/partial-result-banner.md
+  - src/templates/research-result.md
+  - requirements-runtime.txt
+  - examples/research-run-coverage.yaml
+  - examples/presentation-result.yaml
+  - examples/scoring-assessments.yaml
+  selftest: scripts/selftest_engine.py
+  required_files:
+  - scripts/research_state.py
+  - scripts/score_assessment.py
+  - scripts/reconcile_coverage.py
+  - scripts/deduplicate_evidence.py
+  - scripts/generate_search_plan.py
+  - scripts/render_result.py
+  - scripts/rank_contacts.py
+  - scripts/export_report.py
+  python_dependencies:
+  - PyYAML>=6,<7
+  - reportlab>=4,<5
+  release_repository: erland/gpt-myndighetsteknikradarn
+linting:
+  script: scripts/lint_gpt_project.py

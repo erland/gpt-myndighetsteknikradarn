@@ -1,4 +1,6 @@
 # Chat ZIP runtime
+> Historisk dokumentation för 1.0.2. Aktuell distributionsmodell och status: se README.md och docs/gpt-builder-1.7.1-migration.md i källprojektet.
+
 
 Steg 13 etablerar `chat_zip` som primär runtime.
 
