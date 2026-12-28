@@ -67,6 +67,25 @@ def lint(root: Path) -> dict:
         return {"result": "fail", "summary": {"errors": 1, "warnings": 0, "findings": 1},
                 "findings": [finding("GP002", "error", f"Invalid gpt-project.yaml: {exc}", "gpt-project.yaml")]}
 
+    instructions = cfg.get("instructions") or {}
+    if instructions.get("mode") == "modular_skills":
+        try:
+            import importlib.util
+            helper_path = Path(__file__).resolve().parent / "lib/canonical_skill_sources.py"
+            spec = importlib.util.spec_from_file_location("canonical_skill_sources", helper_path)
+            helper = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(helper)
+            definitions = (cfg.get("skills") or {}).get("definitions") or []
+            helper.modules(root, cfg, definitions)
+            if any(str(item.get("source", "")).endswith("/SKILL.md") for item in definitions):
+                findings.append(finding("GPMS002", "error", "Modular Skill source points to a packaging SKILL.md instead of canonical behavior.md"))
+            manifest = root / "portable-skills.json"
+            if manifest.is_file():
+                portable = json.loads(manifest.read_text(encoding="utf-8"))
+                if portable.get("core") == instructions.get("canonical") and instructions.get("canonical") != instructions.get("core"):
+                    findings.append(finding("GPMS003", "error", "Portable skill core points at legacy full instruction instead of modular core"))
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            findings.append(finding("GPMS001", "error", f"Invalid modular Skill sources: {exc}"))
     instr_ref = cfg.get("instructions", {}).get("canonical")
     if not instr_ref:
         findings.append(finding("GP010", "error", "Canonical instruction is not configured"))
@@ -88,6 +107,185 @@ def lint(root: Path) -> dict:
                 findings.append(finding("GP014", "error",
                     f"Identical Custom GPT instruction exceeds limit: {len(text)} > {max_chars}", instr_ref))
 
+    capabilities = cfg.get("capabilities")
+    if isinstance(capabilities, dict) and "requirements" in capabilities:
+        schema_ref = capabilities.get("schema", "schemas/capability-contract.schema.json")
+        schema_path = root / schema_ref
+        if not schema_path.exists():
+            findings.append(finding("GP130", "error", "Capability contract schema is missing", schema_ref))
+        else:
+            try:
+                import jsonschema
+                schema = json.loads(schema_path.read_text(encoding="utf-8"))
+                jsonschema.Draft202012Validator(schema).validate(capabilities)
+            except Exception as exc:
+                findings.append(finding("GP131", "error", f"Invalid capability contract: {exc}", "gpt-project.yaml"))
+
+    skills = cfg.get("skills")
+    if isinstance(skills, dict):
+        schema_ref = skills.get("schema", "schemas/skill-contract.schema.json")
+        schema_path = root / schema_ref
+        if not schema_path.exists():
+            findings.append(finding("GP125", "error", "Skill contract schema is missing", schema_ref))
+        else:
+            try:
+                import jsonschema
+                schema = json.loads(schema_path.read_text(encoding="utf-8"))
+                jsonschema.Draft202012Validator(schema).validate(skills)
+                for skill in skills.get("definitions", []):
+                    for ref_key in ("references", "assets", "scripts"):
+                        for ref in skill.get(ref_key, []) or []:
+                            if not exists_ref(root, ref):
+                                findings.append(finding(
+                                    "GP126", "error",
+                                    f"Canonical skill {skill.get('id', '<unknown>')} references missing {ref_key[:-1]}",
+                                    ref
+                                ))
+            except Exception as exc:
+                findings.append(finding("GP127", "error", f"Invalid skill contract: {exc}", "gpt-project.yaml"))
+
+    artifacts = cfg.get("artifacts")
+    if isinstance(artifacts, dict) and "outputs" in artifacts:
+        schema_ref = artifacts.get("schema", "schemas/artifact-contract.schema.json")
+        schema_path = root / schema_ref
+        if not schema_path.exists():
+            findings.append(finding("GP140", "error", "Artifact contract schema is missing", schema_ref))
+        else:
+            try:
+                import jsonschema
+                schema = json.loads(schema_path.read_text(encoding="utf-8"))
+                jsonschema.Draft202012Validator(schema).validate(artifacts)
+            except Exception as exc:
+                findings.append(finding("GP141", "error", f"Invalid artifact contract: {exc}", "gpt-project.yaml"))
+
+    workspace_state = cfg.get("workspace_state")
+    if isinstance(workspace_state, dict):
+        schema_ref = workspace_state.get("schema", "schemas/workspace-state-contract.schema.json")
+        schema_path = root / schema_ref
+        if not schema_path.exists():
+            findings.append(finding("GP150", "error", "Workspace/state contract schema is missing", schema_ref))
+        else:
+            try:
+                import jsonschema
+                schema = json.loads(schema_path.read_text(encoding="utf-8"))
+                jsonschema.Draft202012Validator(schema).validate(workspace_state)
+            except Exception as exc:
+                findings.append(finding("GP151", "error", f"Invalid workspace/state contract: {exc}", "gpt-project.yaml"))
+
+    tool_contract = cfg.get("tools")
+    if isinstance(tool_contract, dict):
+        schema_ref = tool_contract.get("schema", "schemas/tool-contract.schema.json")
+        schema_path = root / schema_ref
+        if not schema_path.exists():
+            findings.append(finding("GP160", "error", "Tool contract schema is missing", schema_ref))
+        else:
+            try:
+                import jsonschema
+                schema = json.loads(schema_path.read_text(encoding="utf-8"))
+                jsonschema.Draft202012Validator(schema).validate(tool_contract)
+                for tool in tool_contract.get("tools", []):
+                    if tool.get("type") == "script":
+                        script_ref = tool.get("script")
+                        if script_ref and not exists_ref(root, script_ref):
+                            findings.append(finding("GP161", "error", "Declared runtime tool script does not exist", script_ref))
+            except Exception as exc:
+                findings.append(finding("GP162", "error", f"Invalid tool contract: {exc}", "gpt-project.yaml"))
+
+    # New-project runtime completeness. Policy text alone is not sufficient: a faster
+    # reasoning mode must not be able to silently collapse peer evaluation to Chat + Custom GPT.
+    analysis_runtime = cfg.get("analysis", {}).get("runtime")
+    if isinstance(analysis_runtime, dict) and analysis_runtime.get("strategy") == "peer_candidates":
+        candidates = analysis_runtime.get("candidates") or []
+        candidate_ids = [item.get("runtime_id") for item in candidates if isinstance(item, dict)]
+        if len(candidate_ids) != len(set(candidate_ids)):
+            findings.append(finding("GP170", "error", "Duplicate runtime candidates in analysis", "gpt-project.yaml"))
+
+        registered_ids = cfg.get("runtime_parity", {}).get("registered_runtimes") or []
+        if not registered_ids:
+            registered_ids = [
+                item.get("runtime_id")
+                for item in (cfg.get("build_system", {}).get("runtime_targets") or {}).values()
+                if isinstance(item, dict) and item.get("runtime_id")
+            ]
+        missing = sorted(set(registered_ids) - set(candidate_ids))
+        if missing:
+            findings.append(finding(
+                "GP171", "error",
+                "Analysis is missing registered runtime candidates: " + ", ".join(missing),
+                "gpt-project.yaml"
+            ))
+
+        for item in candidates:
+            if isinstance(item, dict) and "activate_by_default" not in item:
+                findings.append(finding(
+                    "GP172", "error",
+                    f"Runtime candidate {item.get('runtime_id', '<unknown>')} is missing activate_by_default",
+                    "gpt-project.yaml"
+                ))
+
+        runtime_targets = cfg.get("build_system", {}).get("runtime_targets") or {}
+        target_for_runtime = {
+            item.get("runtime_id"): target
+            for target, item in runtime_targets.items()
+            if isinstance(item, dict) and item.get("runtime_id")
+        }
+        selected_targets = set(cfg.get("build_system", {}).get("targets") or [])
+        for item in candidates:
+            if not isinstance(item, dict) or not item.get("activate_by_default"):
+                continue
+            runtime_id = item.get("runtime_id")
+            target = target_for_runtime.get(runtime_id)
+            if not target:
+                findings.append(finding(
+                    "GP173", "error",
+                    f"Default-active runtime {runtime_id} has no build target",
+                    "gpt-project.yaml"
+                ))
+            elif target not in selected_targets:
+                findings.append(finding(
+                    "GP174", "error",
+                    f"Default-active runtime {runtime_id} is omitted from build_system.targets",
+                    "gpt-project.yaml"
+                ))
+
+    # Small-model/runtime-complexity contract. This is opt-in per project but GPT Byggaren
+    # should generate it for new projects. Critical behavior must be directly present in the
+    # canonical instruction; supporting files may deepen behavior but not be required to recover it.
+    core = cfg.get("instructions", {}).get("core_contract", {})
+    if core.get("enabled"):
+        if not instr_ref or not (root / instr_ref).exists():
+            findings.append(finding("GP500", "error", "Core behavior contract requires a canonical instruction"))
+        else:
+            canonical_text = (root / instr_ref).read_text(encoding="utf-8")
+            required_markers = core.get("required_markers", [])
+            if not isinstance(required_markers, list) or not required_markers:
+                findings.append(finding("GP501", "warning", "Core behavior contract has no required markers", instr_ref))
+            else:
+                for required in required_markers:
+                    if not isinstance(required, str) or not required.strip():
+                        continue
+                    if required not in canonical_text:
+                        findings.append(finding("GP502", "error",
+                            f"Critical behavior marker is missing from canonical instruction: {required}", instr_ref))
+
+        deps = core.get("required_runtime_dependencies", []) or []
+        max_hops = core.get("max_required_file_hops", 1)
+        if not isinstance(deps, list):
+            findings.append(finding("GP503", "error", "required_runtime_dependencies must be a list"))
+            deps = []
+        if isinstance(max_hops, int) and len(deps) > max_hops:
+            findings.append(finding("GP504", "warning",
+                f"Core workflow requires {len(deps)} supporting file hops; configured maximum is {max_hops}"))
+        for dep in deps:
+            if not isinstance(dep, str):
+                continue
+            normalized = dep.replace("\\", "/").lstrip("./")
+            if normalized.startswith("knowledge/") and core.get("knowledge_may_not_be_required_for_core_behavior", True):
+                findings.append(finding("GP505", "error",
+                    "Critical core behavior may not require a Knowledge file", dep))
+            if not exists_ref(root, dep):
+                findings.append(finding("GP506", "error", "Required runtime dependency does not exist", dep))
+
     ignore_symbolic = {"chat_zip", "custom_gpt", "project", "chat", "build", "dist",
                        "knowledge", "scripts", "schemas", "templates", "runtime",
                        "tests", "evals", "research", "src"}
@@ -97,7 +295,7 @@ def lint(root: Path) -> dict:
         if not exists_ref(root, value):
             findings.append(finding("GP100", "error", f"Configured path does not exist ({key})", value))
 
-    for rel in ["PROJECT.md", "STATUS.md", "project-status.yaml"]:
+    for rel in ["README.md", "PROJECT.md", "STATUS.md", "project-status.yaml"]:
         if not (root / rel).exists():
             findings.append(finding("GP110", "error", f"Required project file missing: {rel}", rel))
 
@@ -141,103 +339,34 @@ def lint(root: Path) -> dict:
             findings.append(finding("GP210", "warning",
                 "Identical Markdown files detected: " + ", ".join(paths)))
 
-    robustness = cfg.get("model_robustness", {})
-    if robustness:
-        if robustness.get("level") != "stateful":
-            findings.append(finding("GP250", "error", "GPT Builder 1.5 migration requires stateful robustness"))
-        for key in ["operational_core", "explicit_workflow", "deterministic_gates",
-                    "authoritative_structured_state", "resume_recovery"]:
-            if robustness.get(key) is not True:
-                findings.append(finding("GP251", "error", f"Stateful robustness flag must be true: {key}"))
-
-    candidates = {
-        item.get("runtime_id"): item
-        for item in cfg.get("analysis", {}).get("runtime", {}).get("candidates", [])
-        if isinstance(item, dict)
-    }
-    expected_runtimes = {"chatgpt_chat", "chatgpt_custom", "claude_project", "opencode", "openai_plugin"}
-    if candidates and set(candidates) != expected_runtimes:
-        findings.append(finding("GP252", "error", "All five GPT Builder peer runtimes must be assessed"))
-
-    ws = cfg.get("workspace_state", {})
-    state = ws.get("state", {})
-    if ws:
-        if state.get("authority") != "workspace_file":
-            findings.append(finding("GP253", "error", "Stateful project must use workspace_file as state authority"))
-        if state.get("model") != "src/models/research-run.yaml":
-            findings.append(finding("GP254", "error", "ResearchRun must be the authoritative state model"))
-        if state.get("checkpoint_model") != "src/models/research-checkpoint.yaml":
-            findings.append(finding("GP255", "error", "ResearchCheckpoint must be the checkpoint model"))
-        if state.get("resume_workflow") != "src/workflows/resume-flow.yaml":
-            findings.append(finding("GP256", "error", "Resume workflow must remain registered"))
-
-    for rel in [
-        "schemas/capability-contract.schema.json",
-        "schemas/artifact-contract.schema.json",
-        "schemas/workspace-state-contract.schema.json",
-        "schemas/tool-contract.schema.json",
-    ]:
-        if not (root / rel).exists():
-            findings.append(finding("GP257", "error", "GPT Builder 1.5 contract schema missing", rel))
-
-    opencode = cfg.get("runtime", {}).get("opencode", {})
-    if opencode:
-        if opencode.get("enabled") is not True:
-            findings.append(finding("GP260", "error", "OpenCode peer runtime must be enabled"))
-        if opencode.get("mode") != "opencode_workspace":
-            findings.append(finding("GP261", "error", "OpenCode runtime mode must be opencode_workspace"))
-        if opencode.get("runtime_root") != ".opencode/myndighetsteknikradarn":
-            findings.append(finding("GP262", "error", "OpenCode runtime root differs"))
-        if opencode.get("state_root") != ".myndighetsteknikradarn-state":
-            findings.append(finding("GP263", "error", "OpenCode state root differs"))
-        for rel in ["scripts/build_opencode_runtime.py", "scripts/validate_opencode_runtime.py"]:
-            if not (root / rel).exists():
-                findings.append(finding("GP264", "error", "OpenCode runtime script missing", rel))
-
-    parity = cfg.get("runtime_parity", {})
-    if parity:
-        if parity.get("model") != "runtime-parity.yaml":
-            findings.append(finding("GP270", "error", "Runtime parity model not registered"))
-        if set(parity.get("registered_runtimes", [])) != expected_runtimes:
-            findings.append(finding("GP271", "error", "Runtime parity must register all five runtimes"))
-        if set(parity.get("compared_categories", [])) != {"behavior","capability","artifact","workspace_state","tool"}:
-            findings.append(finding("GP272", "error", "Runtime parity categories differ"))
-        for rel in ["runtime-parity.yaml","runtime-contracts/chatgpt-chat.json","runtime-contracts/chatgpt-custom.json","runtime-contracts/opencode.json","runtime-contracts/openai-plugin.json",
-                    "scripts/build_project_package.py","scripts/generate_release_checksums.py","scripts/build_delivery_manifest.py",
-                    "scripts/validate_runtime_parity.py","scripts/validate_release_readiness.py"]:
-            if not (root / rel).exists():
-                findings.append(finding("GP273", "error", "Parity/release file missing", rel))
-
     testing = cfg.get("testing", {})
-    if testing.get("automated_behavioral_evals_block_release") is not True:
-        findings.append(finding("GP298", "error", "Automated behavioral evals must block release"))
-    if testing.get("manual_runtime_evals_are_separate") is not True:
-        findings.append(finding("GP299", "error", "Manual runtime evals must be explicitly separated"))
-    if testing.get("contract_validator") != "scripts/validate_gpt_builder_tests.py":
-        findings.append(finding("GP300", "error", "GPT Builder test contract validator is not registered"))
-    for key in ["manifest", "manifest_schema", "eval_case_schema", "contract_validator"]:
+    for key in ["manifest", "manifest_schema", "eval_case_schema"]:
         ref = testing.get(key)
         if ref and not (root / ref).exists():
             findings.append(finding("GP300", "error", f"Testing {key} missing", ref))
 
     ci = cfg.get("ci", {})
+    ci_enabled = ci.get("enabled", ci.get("default", False))
     wf = ci.get("workflow")
-    if wf:
+    if ci_enabled and not wf:
+        findings.append(finding("GP400", "error", "CI is enabled but no workflow is configured"))
+    elif wf:
         p = root / wf
         if not p.exists():
             findings.append(finding("GP400", "error", "CI workflow missing", wf))
         else:
             text = p.read_text(encoding="utf-8")
-            builders = ["build_chat_runtime.py", "build_custom_gpt_runtime.py", "build_plugin_runtime.py"]
-            for builder in builders:
-                if builder not in text:
-                    findings.append(finding("GP401", "error", f"CI does not invoke {builder}", wf))
+            if "build_distributions.py" not in text:
+                findings.append(finding("GP401", "error", "CI does not invoke build_distributions.py", wf))
             if "validate_distributions.py" not in text:
                 findings.append(finding("GP402", "error", "CI does not invoke validate_distributions.py", wf))
 
     release = cfg.get("release", {}).get("github", {})
+    release_enabled = release.get("enabled", release.get("default", False))
     wf = release.get("workflow")
-    if wf:
+    if release_enabled and not wf:
+        findings.append(finding("GP410", "error", "GitHub release support is enabled but no workflow is configured"))
+    elif wf:
         p = root / wf
         if not p.exists():
             findings.append(finding("GP410", "error", "Release workflow missing", wf))
@@ -245,6 +374,8 @@ def lint(root: Path) -> dict:
             text = p.read_text(encoding="utf-8")
             if "github.event.release.tag_name" not in text:
                 findings.append(finding("GP411", "error", "Release workflow does not derive version from release tag", wf))
+            if "gh release upload" not in text:
+                findings.append(finding("GP412", "error", "Release workflow does not upload built artifacts", wf))
 
     errors = sum(f["severity"] == "error" for f in findings)
     warnings = sum(f["severity"] == "warning" for f in findings)

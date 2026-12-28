@@ -400,3 +400,6 @@ relevanta evidensposter efter föreskriven sökning. Ett score som faller till 0
 relevant avvecklings- eller motsägelseevidens får inte etiketteras `no_trace_found`; använd
 `unresolved` när konflikten är stark eller den aktuella användningsstatusen inte kan uttryckas
 som positivt spår.
+
+## Portabla distributionsmiljöer (1.1.0)
+Källsökvägar ovan är logiska referenser. Om originalvägen saknas, sök först motsvarande unika filnamn i skillens references, assistant/skills/myndighetsteknikradarn/references, assistant/policies, schemas eller knowledge. De kan också läsas från separat versionsmatchad Engine ZIP, som innehåller originalvägar, skript och beroenden. I Claude Projects, där bara instruktioner och knowledge är inbyggda, behöver Engine ZIP bifogas eller göras tillgänglig för modell, policy, workflow och deterministiska skript. Kontrollera fungerande webbsökning, kodexekvering och skrivbar state innan större research. Vid saknad kapabilitet: redovisa begränsningen, erbjud portabel checkpoint och simulera aldrig en deterministisk körning. Skriptmodulerna research_state.py och rank_contacts.py används via Python-import, inte som CLI.

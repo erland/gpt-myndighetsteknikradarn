@@ -19,7 +19,7 @@ GPT:n ska redovisa:
 
 ## Distribution
 
-Primär runtime är Chat ZIP. Custom GPT är sekundärt distributionsmål.
+Sex jämbördiga distributionsmål enligt README.md. Custom GPT är historiskt och inte aktivt.
 
 ## Plan
 
@@ -81,9 +81,9 @@ avveckling får inte resultera i `no_trace_found`; sådana starkt motsagda fall 
 Se `docs/evals-and-realistic-test-cases.md` och `evals/eval-manifest.yaml`.
 
 
-## Steg 14 – Custom GPT-distribution
+## Historik: Steg 14 – Custom GPT-distribution
 
-Custom GPT är sekundär runtime. Den kompilerade distributionen använder en instruktion under 8 000 tecken och 10 konsoliderade knowledge-filer. Kärnresearch och evidensmetodik har hög paritet med Chat ZIP, medan scriptstödd determinism, checkpointing och PDF-export är reducerad/villkorad. Se `docs/custom-gpt-parity.md`.
+Custom GPT var sekundär runtime i den tidigare versionen. Den kompilerade distributionen använder en instruktion under 8 000 tecken och 10 konsoliderade knowledge-filer. Kärnresearch och evidensmetodik har hög paritet med Chat ZIP, medan scriptstödd determinism, checkpointing och PDF-export är reducerad/villkorad. Se `docs/custom-gpt-parity.md`.
 
 
 ## Release candidate
@@ -113,3 +113,7 @@ Migreringsplan: `docs/gpt-builder-1.5-migration-plan.md`.
 - Runtime parity: `runtime-parity.yaml`
 - Runtime contracts: `runtime-contracts/`
 - GitHub Release bygger Project, Chat, Custom GPT, OpenCode och OpenAI Plugin samt gemensamma SHA-256-checksummor och delivery manifest.
+
+## Aktuell migration 1.1.0
+
+Se docs/gpt-builder-1.7.1-migration.md. Tidigare 1.5.1-avsnitt är projekthistorik, inte aktuell runtime-status.
